@@ -147,6 +147,23 @@ io.on('connection', (socket) => {
 
         let connectedCount = 0;
         let failedCount = 0;
+        let completionSent = false;
+        let lastError = '';
+
+        const getProgressPercent = () => {
+            return 15 + Math.floor(((connectedCount + failedCount) / count) * 80);
+        };
+
+        const emitDeployComplete = () => {
+            if (completionSent || connectedCount + failedCount < count) return;
+            completionSent = true;
+            socket.emit('deploy_complete', {
+                botsJoined: connectedCount,
+                botsFailed: failedCount,
+                lastError,
+                correctSequence: session.correctSequence
+            });
+        };
         
         // Gestionnaire A2F pour cette session
         const a2fHandler = new TwoFactorAuthHandler(session, socket);
@@ -162,6 +179,39 @@ io.on('connection', (socket) => {
             // Nom unique pour chaque bot: Bot0, Bot1, Bot2, etc.
             const name = `${botName}${i}`;
             const botId = `bot_${i}`;
+            let settled = false;
+
+            const markJoined = () => {
+                if (settled) return;
+                settled = true;
+                connectedCount++;
+                console.log(`[Join] ✅ Bot ${name} connecté! (${connectedCount}/${count})`);
+
+                socket.emit('deploy_progress', {
+                    percent: getProgressPercent(),
+                    message: `✅ ${name} connecté (${connectedCount}/${count})`,
+                    badge: 'Joining'
+                });
+
+                emitDeployComplete();
+            };
+
+            const markFailed = (errorMsg) => {
+                if (settled) return;
+                settled = true;
+                failedCount++;
+                lastError = errorMsg || 'Request failed or timed out.';
+
+                console.error(`[Error] ❌ Bot ${name} échec:`, lastError);
+
+                socket.emit('deploy_progress', {
+                    percent: getProgressPercent(),
+                    message: `❌ ${name}: ${lastError.substring(0, 50)}`,
+                    badge: 'Error'
+                });
+
+                emitDeployComplete();
+            };
             
             console.log(`[Bot] Création du bot ${name}`);
             
@@ -187,23 +237,7 @@ io.on('connection', (socket) => {
 
             // === ÉVÉNEMENTS KAHOOT ===
             bot.on('Joined', () => {
-                connectedCount++;
-                console.log(`[Join] ✅ Bot ${name} connecté! (${connectedCount}/${count})`);
-                
-                const percent = 15 + Math.floor((connectedCount / count) * 80);
-                socket.emit('deploy_progress', { 
-                    percent, 
-                    message: `✅ ${name} connecté (${connectedCount}/${count})`,
-                    badge: 'Joining'
-                });
-
-                if (connectedCount + failedCount >= count) {
-                    socket.emit('deploy_complete', { 
-                        botsJoined: connectedCount,
-                        botsFailed: failedCount,
-                        correctSequence: session.correctSequence
-                    });
-                }
+                markJoined();
             });
             
             bot.on('Disconnect', (reason) => {
@@ -225,8 +259,8 @@ io.on('connection', (socket) => {
                 // Lancer la connexion (asynchrone)
                 bot.join(pin, name).then(() => {
                     console.log(`[Connect] ✓ Bot ${name} - Promise resolved`);
+                    markJoined();
                 }).catch(err => {
-                    failedCount++;
                     // Convertir l'objet erreur en string lisible
                     let errorMsg = 'Erreur inconnue';
                     if (err) {
@@ -243,28 +277,13 @@ io.on('connection', (socket) => {
                         }
                     }
                     
-                    console.error(`[Error] ❌ Bot ${name} échec:`, errorMsg);
                     if (err?.stack) console.error(`[Error] Stack:`, err.stack);
-                    
-                    socket.emit('deploy_progress', { 
-                        percent: 15 + Math.floor((connectedCount + failedCount) / count * 80), 
-                        message: `❌ ${name}: ${errorMsg.substring(0, 50)}`,
-                        badge: 'Error'
-                    });
-                    
-                    if (connectedCount + failedCount >= count) {
-                        socket.emit('deploy_complete', { 
-                            botsJoined: connectedCount,
-                            botsFailed: failedCount,
-                            correctSequence: session.correctSequence
-                        });
-                    }
+                    markFailed(errorMsg);
                 });
             } catch (err) {
-                failedCount++;
                 const errorMsg = err?.message || err?.toString() || 'Exception lors de la connexion';
-                console.error(`[Error] ❌ Exception pour ${name}:`, errorMsg);
                 console.error(`[Error] Exception stack:`, err?.stack);
+                markFailed(errorMsg);
             }
             
             // Ajouter à la session

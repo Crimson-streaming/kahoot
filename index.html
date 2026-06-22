@@ -1079,6 +1079,21 @@
             console.log('Connecté au serveur backend');
         });
 
+        socket.on('connect_error', () => {
+            statusContainer.style.display = 'block';
+            gsap.to(statusContainer, { opacity: 1, y: 0, duration: 0.3 });
+            statusLog.textContent = "> Impossible de joindre le serveur backend.";
+            statusBadge.textContent = "Error";
+            statusBadge.style.background = "rgba(255, 69, 58, 0.2)";
+            statusBadge.style.color = "var(--danger)";
+            statusBar.style.width = "100%";
+            statusBar.style.backgroundColor = "var(--danger)";
+            isDeploying = false;
+            launchBtn.classList.remove('disabled');
+            pinInput.disabled = false;
+            nameInput.disabled = false;
+        });
+
         // Backend event: progress update
         socket.on('deploy_progress', (data) => {
             const { percent, message, badge } = data;
@@ -1093,8 +1108,36 @@
 
         // Backend event: deployment complete
         socket.on('deploy_complete', (data) => {
-            const { botsJoined } = data;
-            statusLog.textContent = `> Déploiement terminé. ${botsJoined} bots actifs.`;
+            const { botsJoined, botsFailed = 0, lastError = '' } = data;
+
+            if (botsJoined <= 0) {
+                statusLog.textContent = `> Connexion impossible. ${botsFailed} échec(s). ${lastError}`;
+                statusBadge.textContent = "Failed";
+                statusBadge.style.background = "rgba(255, 69, 58, 0.2)";
+                statusBadge.style.color = "var(--danger)";
+                statusBar.style.width = "100%";
+                statusBar.style.boxShadow = "0 0 15px var(--danger)";
+                statusBar.style.backgroundColor = "var(--danger)";
+
+                launchBtn.innerHTML = `<i data-lucide="alert-circle"></i> <span>Connection Failed</span>`;
+                lucide.createIcons();
+                gsap.to(launchBtn, { backgroundColor: "var(--danger)", color: "#fff", duration: 0.3 });
+
+                setTimeout(() => {
+                    isDeploying = false;
+                    launchBtn.classList.remove('disabled');
+                    launchBtn.innerHTML = `<span>Try Again</span> <i data-lucide="refresh-cw" size="20"></i>`;
+                    launchBtn.style.backgroundColor = '';
+                    launchBtn.style.color = '';
+                    pinInput.disabled = false;
+                    nameInput.disabled = false;
+                    lucide.createIcons();
+                }, 1200);
+                return;
+            }
+
+            const failedText = botsFailed > 0 ? `, ${botsFailed} échec(s)` : '';
+            statusLog.textContent = `> Déploiement terminé. ${botsJoined} bot(s) actif(s)${failedText}.`;
             statusBadge.textContent = "Complete";
             statusBadge.style.background = "rgba(50, 215, 75, 0.2)";
             statusBadge.style.color = "var(--success)";
