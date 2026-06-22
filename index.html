@@ -1072,8 +1072,8 @@
         closeScanner.addEventListener('click', closeScannerUI);
 
         // ===== REAL WS LOGIC (Socket.IO) =====
-        // Connect to local backend (running server.js)
-        const socket = io('http://localhost:3000');
+        // Connect to the same host that served this page.
+        const socket = io();
 
         socket.on('connect', () => {
             console.log('Connecté au serveur backend');
